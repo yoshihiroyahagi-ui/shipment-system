@@ -15,7 +15,10 @@ router.get('/export-one', async (req, res) => {
     const shipmentId = req.query.shipment_id;
 
     const payload = await resolveInvoicePayloadByShipmentId(shipmentId);
-    const wb = await buildInvoiceWorkbook(payload);
+    const wb = await createInvoiceWorkbook();
+    await appendInvoiceSheets(wb, payload);
+    wb.removeWorksheet('請求書表');
+    wb.removeWorksheet('請求書裏');
 
     const jobNo = payload.shipment.job_no || payload.shipment.shipment_id;
     const filename = `invoice_${jobNo}.xlsx`;

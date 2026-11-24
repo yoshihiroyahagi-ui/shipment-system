@@ -31,8 +31,8 @@ app.use(cors({
 app.use((req, res, next) => {
   console.log('[HTTP DEBUG]', {
     method: req.method,
-    url: req.originalUrl,
-    host: req.headers.host
+    // Do not log URLs, headers or bodies: these may contain bearer tokens/PII.
+    event: 'request_received'
   });
 
   next();
@@ -7340,14 +7340,13 @@ app.post('/api/doc-token', async (req, res) => {
   } catch (err) {
     console.error(
       '[doc-token] error:',
-      err
+      'DOCUMENT_TOKEN_ERROR'
     );
 
     return res.status(500).json({
       ok: false,
       error:
-        err.message ||
-        String(err)
+        'Unable to create document link'
     });
   }
 });
@@ -7404,20 +7403,10 @@ if (docType === 'delivery') {
       transport_request_id
     );
 
-    console.log(
-      '[advanced delivery payload]',
-      JSON.stringify(payload, null, 2)
-    );
-
   } else {
 
     payload = await resolveDeliveryPayload(
       shipment_id
-    );
-
-    console.log(
-      '[delivery payload]',
-      JSON.stringify(payload, null, 2)
     );
   }
 
@@ -7445,7 +7434,6 @@ if (docType === 'delivery') {
 
   html = buildANHtmlFromPayload(payload);
 } else if (docType === 'customs') {
-    console.log('[customs payload]', JSON.stringify(payload, null, 2));
     html = buildCustomsHtmlFromPayload(payload);
   }
 }
@@ -7453,14 +7441,8 @@ if (docType === 'delivery') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.send(html);
   } catch (err) {
-  console.error('[doc view] error:', err);
-  return res.status(500).send(`
-    <pre style="white-space:pre-wrap;">
-Document render error
-
-${String(err.stack || err.message || err)}
-    </pre>
-  `);
+  console.error('[doc view] error:', 'DOCUMENT_RENDER_ERROR');
+  return res.status(500).send('Document render error');
 }
 });
 app.get('/doc/:docType/pdf', async (req, res) => {
@@ -7512,8 +7494,8 @@ app.get('/doc/:docType/pdf', async (req, res) => {
     return res.send(pdfBuffer);
 
   } catch (err) {
-    console.error('[doc pdf] error:', err);
-    return res.status(500).send(err.message);
+    console.error('[doc pdf] error:', 'DOCUMENT_PDF_ERROR');
+    return res.status(500).send('Document PDF error');
 
   } finally {
     if (browser) await browser.close();
