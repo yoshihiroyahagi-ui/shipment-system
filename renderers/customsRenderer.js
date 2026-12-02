@@ -95,7 +95,8 @@ const currencyMap = {
   CR05: 'CNY',
   CR06: 'TWD',
   CR07: 'AUD',
-  CR08: 'GBP'
+  CR08: 'GBP',
+  CR09: 'SGD'
 };
 
   let containers = [];
