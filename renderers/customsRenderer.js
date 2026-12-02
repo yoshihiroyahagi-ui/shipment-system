@@ -83,7 +83,8 @@ const incotermsMap = {
   IT05: 'DDU',
   IT06: 'DDP',
   IT07: 'DAP',
-  IT08: 'CPT'
+  IT08: 'CPT',
+  IT09: 'CIP'
 };
 
 const currencyMap = {
