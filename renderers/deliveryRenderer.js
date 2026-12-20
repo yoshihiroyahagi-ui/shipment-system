@@ -22,132 +22,59 @@ export function buildDeliveryHtmlFromPayload(data = {}) {
   
   const delivery = data.delivery || {};
   const s = data.shipment || {};
-  const lines = data.lines || [];
-  const transportTasks =
-  data.transport_tasks || [];
+  const lines = Array.isArray(data.lines) ? data.lines : [];
+  const transportTasks = Array.isArray(data.transport_tasks) ? data.transport_tasks : [];
+  const isAdvanced = Boolean(data.transport_request || transportTasks.length);
+  const firstTransportTask = transportTasks[0] || {};
+  const displayVehicleType = firstTransportTask.vehicle_type || s.vehicle_type || '';
+  const requestNo = data.transport_request?.request_no || s.job_no || s.shipment_id || '';
 
-const firstTransportTask =
-  transportTasks[0] || {};
+  const splitLines = value => String(value ?? '')
+    .split(/\r?\n|\\n/)
+    .map(part => part.trim())
+    .filter(Boolean);
+  const unique = values => [...new Set(values.flatMap(splitLines))];
+  const destinationName = line => line.delivery_dest_name || line.dest_name ||
+    line.delivery_dest_short || '';
+  const shipmentCommodities = unique(
+    Array.isArray(data.shipment_commodities) ? data.shipment_commodities : []
+  );
 
-const displayVehicleType =
-  firstTransportTask.vehicle_type ||
-  s.vehicle_type ||
-  '';
   const normalizedLines = [];
-  const requestNo =
-  data.transport_request?.request_no ||
-  s.job_no ||
-  s.shipment_id ||
-  '';
-
-
-for (const line of (lines || [])) {
-
-  const hasDest =
-    line.delivery_dest_id ||
-    line.delivery_dest_name ||
-    line.dest_name;
-
-  // 配送先なし = 前行へマージ
-  if (!hasDest && normalizedLines.length > 0) {
-
-    const prev = normalizedLines[normalizedLines.length - 1];
-
-    [
-      line.commodity,
-      line.commodity_note
-    ]
-      .filter(Boolean)
-      .forEach(v => {
-
-        const existing = [
-          prev.commodity,
-          prev.commodity_note
-        ]
-          .filter(Boolean)
-          .join('\n');
-
-        const merged = [existing, v]
-          .filter(Boolean)
-          .join('\n');
-
-        prev.commodity_note = merged;
-      });
-
-    continue;
-  }
-
-  normalizedLines.push({
-    ...line
-  });
-}
-  const allCommodities = [];
-
-(normalizedLines || []).forEach(line => {
-  [
-    line.commodity,
-    line.commodity_note
-  ]
-    .filter(Boolean)
-    .forEach(v => {
-      String(v)
-        .split(/\r?\n|、|,/)
-        .map(s => s.trim())
-        .filter(Boolean)
-        .forEach(name => {
-          if (!allCommodities.includes(name)) {
-            allCommodities.push(name);
-          }
-        });
-    });
-});
-  const normalizeKey = (v) =>
-  String(v ?? '')
-    .replace(/\\n/g, '\n')
-    .replace(/\s+/g, '')
-    .trim();
-
-const groupedMap = new Map();
-
-for (const line of normalizedLines) {
-  const key = [
-  line.delivery_dest_id || '',
-  line.delivery_dest_name || line.dest_name || ''
-].map(normalizeKey).join('|');
-
-  if (!groupedMap.has(key)) {
-    groupedMap.set(key, {
+  for (const line of lines) {
+    const hasDestination = line.delivery_dest_id || destinationName(line) ||
+      line.delivery_address1 || line.address_official;
+    // Legacy product-only lines belong to the preceding delivery.
+    // Separate detailed tasks must never be merged.
+    const previous = normalizedLines[normalizedLines.length - 1];
+    if (!isAdvanced && !hasDestination && previous) {
+      previous.commodities = unique([...previous.commodities, line.commodity]);
+      previous.notes = unique([...previous.notes, line.delivery_note, line.remarks]);
+      continue;
+    }
+    normalizedLines.push({
       ...line,
-      commodities: []
+      commodities: unique([line.commodity]),
+      notes: unique([line.delivery_note, line.remarks])
     });
   }
 
-  const addCommodity = (g, line) => {
-  const values = [
-    line.commodity,
-    line.commodity_note
-  ].filter(Boolean);
-
-  values.forEach(v => {
-    String(v)
-      .split(/\r?\n|、|,/)
-      .map(s => s.trim())
-      .filter(Boolean)
-      .forEach(name => {
-        if (!g.commodities.includes(name)) {
-          g.commodities.push(name);
-        }
-      });
+  // Shipment-wide names must not be read as the assigned goods for each stop.
+  const showShipmentCommoditiesSeparately = !isAdvanced &&
+    normalizedLines.length !== 1 && shipmentCommodities.length > 0;
+  const stopNotes = normalizedLines.flatMap(line => line.notes);
+  const globalNotes = unique([
+    ...(Array.isArray(delivery.remarks) ? delivery.remarks : [delivery.remarks]),
+    s.delivery_note
+  ]).filter(note => !stopNotes.includes(note));
+  const scopedNotes = normalizedLines.flatMap((line, i) => {
+    if (!line.notes.length) return [];
+    if (normalizedLines.length === 1) return line.notes;
+    return ['配送先 ' + (i + 1) + (destinationName(line)
+      ? '（' + destinationName(line) + '）'
+      : '') + ': ' + line.notes.join('\n')];
   });
-};
-
-const g = groupedMap.get(key);
-
-addCommodity(g, line);
-};
-
-
-const groupedLines = Array.from(groupedMap.values());
+  const documentNotes = [...globalNotes, ...scopedNotes].join('\n');
   const containers = data.containers || [];
   const trucker = data.trucker || {};
   const carrierName =
@@ -156,67 +83,6 @@ const groupedLines = Array.from(groupedMap.values());
   s.carrier_id ||
   '';
   const customs = data.customs || data.customs_data || {};
-  const labelOf = (v) => {
-  if (!v) return '';
-  if (typeof v === 'object') {
-    return v.label || v.name || v.value || v.code || '';
-  }
-  return String(v);
-};
-const deliveryBlocksHtml = groupedLines.map((line, idx) => {
-  const deliveryDateTime = [
-    line.delivery_fixed || line.delivery_plan_date || line.delivery_request_date || '',
-    line.delivery_fixed_time || line.delivery_plan_time || line.delivery_request_time || ''
-  ].filter(Boolean).join(' ');
-
-  const destName =
-    line.delivery_dest_name ||
-    line.dest_name ||
-    line.delivery_dest_short ||
-    '';
-
-  const commodityText =
-    Array.isArray(line.commodities)
-      ? line.commodities.join('\n')
-      : [line.commodity, line.commodity_note].filter(Boolean).join('\n');
-
-  return `
-    <div class="delivery-block">
-      <div class="sub-title">配送先 ${idx + 1}</div>
-      <table>
-        <tr>
-          <th>納品日時</th>
-          <td>${esc(deliveryDateTime)}</td>
-          <th>納品先</th>
-          <td>${esc(destName)}</td>
-        </tr>
-        <tr>
-          <th>車種</th>
-          <td>${esc(line.vehicle_type || '')}</td>
-          <th>実運送会社</th>
-          <td>${esc(line.carrier_name || '')}</td>
-        </tr>
-        <tr>
-          <th>車番</th>
-          <td>${esc(line.vehicle_no || '')}</td>
-          <th>運転手</th>
-          <td>${esc(line.driver_name || '')}</td>
-        </tr>
-        <tr>
-          <th>連絡先</th>
-          <td>${esc(line.driver_phone || '')}</td>
-          <th>備考</th>
-          <td>${esc(line.remarks || '')}</td>
-        </tr>
-        <tr>
-          <th>商品</th>
-          <td colspan="3">${esc(commodityText)}</td>
-        </tr>
-      </table>
-    </div>
-  `;
-}).join('');
-
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -437,7 +303,9 @@ const deliveryBlocksHtml = groupedLines.map((line, idx) => {
           <th style="width:22mm;">希望日</th>
           <th style="width:18mm;">時間</th>
           <th>配送先 / 住所 / TEL / 担当</th>
-          <th style="width:42mm;">品名・備考</th>
+          <th style="width:18mm;">車格</th>
+          <th style="width:39mm;">品名</th>
+          ${isAdvanced ? '<th style="width:18mm;">数量</th>' : ''}
         </tr>
       </thead>
       <tbody>
@@ -446,17 +314,25 @@ const deliveryBlocksHtml = groupedLines.map((line, idx) => {
     <td>${esc(fmtDate(line.delivery_fixed || line.delivery_request_date || line.delivery_plan_date || ''))}</td>
     <td>${esc(line.delivery_fixed_time || line.delivery_request_time || line.delivery_plan_time || '')}</td>
     <td class="small">${esc([
-      line.delivery_dest_name || line.dest_name || '',
+      destinationName(line),
       line.delivery_address1 || line.address_official || '',
       line.delivery_address2 || '',
       line.delivery_tel ? 'TEL: ' + line.delivery_tel : '',
-      line.delivery_contact ? '担当: ' + line.delivery_contact : '',
-      line.vehicle_type ? '車種: ' + line.vehicle_type : '',
-      line.delivery_note ? '配送内容・備考: ' + line.delivery_note : ''
+      line.delivery_contact ? '担当: ' + line.delivery_contact : ''
     ].filter(Boolean).join('\n'))}</td>
-    <td class="small">${esc(allCommodities.join('\n'))}</td>
+    <td class="small">${esc(line.vehicle_type || (!isAdvanced && normalizedLines.length === 1 ? s.vehicle_type : ''))}</td>
+    <td class="small">${esc((!isAdvanced && normalizedLines.length === 1 && shipmentCommodities.length
+      ? shipmentCommodities
+      : line.commodities).join('\n'))}</td>
+    ${isAdvanced ? '<td class="small">' + esc(line.quantity == null || line.quantity === ''
+      ? ''
+      : [line.quantity, line.unit].filter(value => value != null && value !== '').join(' ')) + '</td>' : ''}
   </tr>
 `).join('')}
+        ${showShipmentCommoditiesSeparately ? `
+  <tr><th colspan="2">品名（案件全体）</th>
+    <td class="small" colspan="3">${esc(shipmentCommodities.join('\n'))}</td></tr>
+` : ''}
       </tbody>
     </table>
   </div>
@@ -507,10 +383,7 @@ const deliveryBlocksHtml = groupedLines.map((line, idx) => {
 </div>
   <div class="section">
     <div class="section-head">備考・注意事項</div>
-    <div class="note-box">${esc([
-    ...(Array.isArray(delivery.remarks) ? delivery.remarks : []),
-    s.delivery_note || '',
-    ].filter(Boolean).join('\n'))}</div>
+    <div class="note-box">${esc(documentNotes)}</div>
 
   <div class="section small">
     株式会社ビジネスラボ / operation@bizlabo-tokyo.co.jp

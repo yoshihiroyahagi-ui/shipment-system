@@ -146,18 +146,6 @@ let shipmentCommodities = [
   )
 ];
 
-// shipment_items がない旧案件は shipment_lines から取得
-if (shipmentCommodities.length === 0) {
-  shipmentCommodities = [
-    ...new Set(
-      (normalizedLines || [])
-        .map(line =>
-          String(line.commodity || '').trim()
-        )
-        .filter(Boolean)
-    )
-  ];
-}
   // =====================================================
   // shipment_lines
   // =====================================================
@@ -294,6 +282,51 @@ if (shipmentCommodities.length === 0) {
             .join('\n')
       };
     });
+
+  // Legacy product names must be read after the delivery lines are initialized.
+  if (!shipmentCommodities.length) {
+    let legacyItems = normalizedLines;
+    if (!lineIds.size) {
+      const { data: legacyRows, error: legacyErr } = await supabase
+        .from('shipment_lines')
+        .select('commodity')
+        .eq('shipment_id', shipmentId);
+      if (legacyErr) throw legacyErr;
+      legacyItems = legacyRows || [];
+    }
+    shipmentCommodities = [...new Set(legacyItems
+      .map(line => String(line.commodity || '').trim())
+      .filter(Boolean))];
+  }
+
+  // A task stores the selected destination name/address, not its ID.
+  // Only add contact details for a unique, exact name and full-address match.
+  const destinationKey = (name, address) => JSON.stringify([
+    String(name ?? '').trim(),
+    decodeNewlines(address).trim().replace(/\s+/g, '')
+  ]);
+  const destinationNames = [...new Set(transportTasks
+    .filter(task => String(task.delivery_address || '').trim())
+    .map(task => String(task.delivery_place_name || '').trim())
+    .filter(Boolean))];
+  const destinationsByKey = new Map();
+  if (destinationNames.length) {
+    const { data: destinationRows, error: destinationErr } = await supabase
+      .from('dests')
+      .select('dest_name, d_address1, d_address2, d_tel, d_contact_person')
+      .in('dest_name', destinationNames);
+    if (destinationErr) throw destinationErr;
+    for (const dest of destinationRows || []) {
+      const address = [dest.d_address1, dest.d_address2].filter(Boolean).join('\n');
+      if (!address.trim()) continue;
+      const key = destinationKey(dest.dest_name, address);
+      destinationsByKey.set(key, destinationsByKey.has(key) ? null : dest);
+    }
+  }
+
+  const getTaskDestination = task => destinationsByKey.get(
+    destinationKey(task.delivery_place_name, task.delivery_address)
+  );
 
   // =====================================================
   // Trucker
@@ -519,21 +552,7 @@ if (firstTask.pickup_date) {
 // =====================================================
 const advancedLines =
   normalizedTasks.map(task => {
-
-    const cargoRefs =
-      Array.isArray(task.cargo_refs)
-        ? task.cargo_refs
-        : [];
-
-    const containerNos =
-      cargoRefs
-        .filter(ref =>
-          String(ref?.type || '').toUpperCase() === 'CONTAINER'
-        )
-        .map(ref =>
-          String(ref?.id || '').trim()
-        )
-        .filter(Boolean);
+    const destination = getTaskDestination(task);
 
     return {
       line_id:
@@ -556,6 +575,12 @@ const advancedLines =
       delivery_address2:
         '',
 
+      delivery_tel:
+        task.delivery_tel || destination?.d_tel || '',
+
+      delivery_contact:
+        task.delivery_contact || destination?.d_contact_person || '',
+
       // 車両
       vehicle_type:
         task.vehicle_type || '',
@@ -563,26 +588,18 @@ const advancedLines =
       carrier_name:
         task.trucker?.partner_name || '',
 
-      // 備考
+      // Keep task notes out of both the product and the delivery address.
       delivery_note:
         task.remarks || '',
 
-      remarks:
-        task.remarks || '',
-
-      // 品名欄
       commodity:
-        shipmentCommodities.join('\n'),
+        String(task.cargo_description || '').trim() || shipmentCommodities.join('\n'),
 
-      commodity_note:
-  [
-    task.quantity && task.unit
-      ? `数量: ${task.quantity} ${task.unit}`
-      : '',
-    task.remarks || ''
-  ]
-    .filter(Boolean)
-    .join('\n')
+      quantity:
+        task.quantity,
+
+      unit:
+        task.unit
     };
   });
 

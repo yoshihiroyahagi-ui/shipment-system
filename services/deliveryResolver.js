@@ -33,6 +33,13 @@ export async function resolveDeliveryPayload(shipmentId) {
 
   if (linesErr) throw linesErr;
 
+  // Product names are stored on shipment_items for new shipments.
+  const { data: items, error: itemsErr } = await supabase
+    .from('shipment_items')
+    .select('commodity')
+    .eq('shipment_id', shipmentId);
+  if (itemsErr) throw itemsErr;
+
   const { data: containers, error: containersErr } = await supabase
     .from('shipment_containers')
     .select('*')
@@ -327,6 +334,7 @@ if (shipment.cargo_pickup_location_id) {
   customer: customer || {},
   customer_name: customer?.customer_name || shipment.customer_code || '',
   lines: displayLines,
+  shipment_commodities: (items || []).map(item => item.commodity),
   containers: normalizedContainers,
   trucker: trucker || {},
   pickup_place: pickupPlace,
