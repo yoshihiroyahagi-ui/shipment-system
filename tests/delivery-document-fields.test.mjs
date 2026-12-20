@@ -17,13 +17,13 @@ const shipment = {
 };
 const line = {
   shipment_id: shipment.shipment_id, line_id: 'L-A', delivery_dest_id: A.dest_id, dests: A,
-  delivery_fixed: '2026-12-09', delivery_fixed_time: '16:00', vehicle_type: '軽四ホロ'
+  delivery_fixed: '2026-12-09', delivery_fixed_time: '16:00:00', vehicle_type: '軽四ホロ'
 };
 const request = { shipment_id: shipment.shipment_id, transport_request_id: 'REQ', request_no: 'DEMO-1-A' };
 const task = {
   ...request, transport_task_id: 'TASK-A', sort_no: 1, delivery_place_name: A.dest_name,
   delivery_address: '架空市1-2-3\n第1棟', vehicle_type: '軽四ホロ',
-  delivery_date: '2026-12-09', delivery_time: '16:00',
+  delivery_date: '2026-12-09', delivery_time: '07:30:00',
   cargo_description: '手入力品名A <保護カバー>', quantity: 20, unit: 'CT',
   cargo_refs: [{ type: 'CONTAINER', id: 'DEMO-C' }], remarks: '荷受け前に受付へ'
 };
@@ -91,6 +91,7 @@ test('normal document reads authoritative product names, scoped to the inspected
     shipment_lines: [{ ...line, commodity: '旧来の品名', delivery_note: '朝の受入に注意' }]
   })));
   const [row] = cells(html);
+  assert.equal(row[1], '16:00');
   assert.match(row[2], /000-0000-1111/);
   assert.equal(row[3], '軽四ホロ');
   assert.equal(row[4], 'フィルター, 小型');
@@ -125,6 +126,7 @@ test('detailed document keeps entered product, exact contacts, vehicle, quantity
     { shipment_id: shipment.shipment_id, commodity: '自動品名' }
   ] })));
   const [row] = cells(html);
+  assert.equal(row[1], '07:30');
   assert.match(row[2], /架空市1-2-3[\s\S]*000-0000-1111[\s\S]*受入A/);
   assert.doesNotMatch(row[2], /軽四|荷受け前|000-0000-2222|受入B/);
   assert.equal(row[3], '軽四ホロ');

@@ -20,6 +20,11 @@ export function buildDeliveryHtmlFromPayload(data = {}) {
   return s;
 };
   
+  const fmtTime = (v) => {
+    const s = String(v ?? '').trim();
+    return s.replace(/^(\d{2}:\d{2}):\d{2}(?:\.\d+)?$/, '$1');
+  };
+
   const delivery = data.delivery || {};
   const s = data.shipment || {};
   const lines = Array.isArray(data.lines) ? data.lines : [];
@@ -312,7 +317,7 @@ export function buildDeliveryHtmlFromPayload(data = {}) {
         ${normalizedLines.map(line => `
   <tr>
     <td>${esc(fmtDate(line.delivery_fixed || line.delivery_request_date || line.delivery_plan_date || ''))}</td>
-    <td>${esc(line.delivery_fixed_time || line.delivery_request_time || line.delivery_plan_time || '')}</td>
+    <td>${esc(fmtTime(line.delivery_fixed_time || line.delivery_request_time || line.delivery_plan_time || ''))}</td>
     <td class="small">${esc([
       destinationName(line),
       line.delivery_address1 || line.address_official || '',
